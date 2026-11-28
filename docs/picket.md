@@ -384,4 +384,4 @@ Contributions are accepted under the DCO: sign your commits off with `git commit
 
 ---
 
-The full AI Cordon detector sees what a rule cannot: [ai-cordon.com](https://ai-cordon.com)
+The full detector sees what a rule cannot: [inola.ai](https://inola.ai)

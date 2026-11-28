@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.4.1 — 2026-11-28
+
+### Intent
+
+- Inference moved to the Inola API (AI Cordon is now Inola; the package name is unchanged). The client calls
+  `POST https://api.inola.ai/v1/infer` with model `cordon-mini`. The former API at app.ai-cordon.com is gone.
+- Keys: get one at inola.ai; keys of the former API do not work. `INOLA_API_KEY` and `INOLA_API_URL` are read
+  first, `AICORDON_API_KEY` and `AICORDON_BASE_URL` still work.
+- `detector="intent"` is sent as `cordon-mini`.
+- The API returns a verdict per document, not spans: a flagged text is one finding over the whole text.
+- `fpr=` takes the points the service offers: `1e-2`, `1e-3`, `1e-4`. `Assessment.version` is `cordon-mini-<version>`.
+- Links point to inola.ai.
+
 ## 1.4.0 — 2026-10-14
 
 ### Intent
