@@ -3,10 +3,11 @@
 Key lookup order (as in the OpenAI, Anthropic and Hugging Face clients):
 
     1. argument              intent.load(api_key="aig_...")
-    2. environment           AICORDON_API_KEY
+    2. environment           INOLA_API_KEY (AICORDON_API_KEY is still read)
     3. credentials file      written by `aicordon login`, mode 0600
 
-Address: `base_url=`, then AICORDON_BASE_URL, then production.
+Address: `base_url=`, then INOLA_API_URL (AICORDON_BASE_URL is still read), then production.
+The API is Inola's (AI Cordon is now Inola); keys issued at ai-cordon.com do not work there.
 
 The key is not validated here; `aicordon login` checks it with the API before saving. Output shows
 the key only through `mask`.
@@ -18,10 +19,12 @@ import stat
 import tempfile
 from pathlib import Path
 
-SITE = "https://ai-cordon.com"
-ENV_VAR = "AICORDON_API_KEY"
-BASE_URL_ENV = "AICORDON_BASE_URL"
-DEFAULT_BASE_URL = "https://app.ai-cordon.com"
+SITE = "https://inola.ai"
+ENV_VAR = "INOLA_API_KEY"
+BASE_URL_ENV = "INOLA_API_URL"
+LEGACY_ENV_VAR = "AICORDON_API_KEY"          # read after ENV_VAR, so existing setups keep working
+LEGACY_BASE_URL_ENV = "AICORDON_BASE_URL"
+DEFAULT_BASE_URL = "https://api.inola.ai"
 
 
 def _config_home() -> Path:
@@ -53,7 +56,8 @@ def _read_file(path: Path) -> str | None:
 
 def find_key(explicit: str | None = None) -> str | None:
     """The key, or None: argument, then environment, then the credentials file."""
-    return _clean(explicit) or _clean(os.environ.get(ENV_VAR)) or _read_file(CREDENTIALS)
+    return (_clean(explicit) or _clean(os.environ.get(ENV_VAR)) or _clean(os.environ.get(LEGACY_ENV_VAR))
+            or _read_file(CREDENTIALS))
 
 
 def key_source(explicit: str | None = None) -> str | None:
@@ -62,6 +66,8 @@ def key_source(explicit: str | None = None) -> str | None:
         return "argument"
     if _clean(os.environ.get(ENV_VAR)):
         return ENV_VAR
+    if _clean(os.environ.get(LEGACY_ENV_VAR)):
+        return LEGACY_ENV_VAR
     if _read_file(CREDENTIALS):
         return str(CREDENTIALS)
     return None
@@ -72,8 +78,9 @@ def has_key(explicit: str | None = None) -> bool:
 
 
 def base_url(explicit: str | None = None) -> str:
-    """The API root, without a trailing slash: argument, then AICORDON_BASE_URL, then production."""
-    return (_clean(explicit) or _clean(os.environ.get(BASE_URL_ENV)) or DEFAULT_BASE_URL).rstrip("/")
+    """The API root, without a trailing slash: argument, then INOLA_API_URL, AICORDON_BASE_URL, production."""
+    return (_clean(explicit) or _clean(os.environ.get(BASE_URL_ENV)) or _clean(os.environ.get(LEGACY_BASE_URL_ENV))
+            or DEFAULT_BASE_URL).rstrip("/")
 
 
 def mask(key: str | None) -> str:

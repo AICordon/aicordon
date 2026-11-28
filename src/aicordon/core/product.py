@@ -16,7 +16,7 @@ from typing import Callable
 from .engine import Engine
 
 VENDOR = "AI Cordon"
-SITE = "https://ai-cordon.com"
+SITE = "https://inola.ai"                 # AI Cordon is now Inola
 
 # The company comes FIRST on the splash and the product second: what a user installs is `aicordon`,
 # and the products are what it can run. The wordmark lives in the shared core rather than in a

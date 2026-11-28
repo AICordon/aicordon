@@ -35,7 +35,7 @@ $ aicordon intent scan letter.txt
 from aicordon import picket, intent
 
 fast = picket.load()
-full = intent.load()          # key: api_key=..., AICORDON_API_KEY, or `aicordon login`
+full = intent.load()          # key: api_key=..., INOLA_API_KEY, or `aicordon login`
 
 for det in (fast, full):
     rep = det.check(text)
@@ -67,4 +67,5 @@ ordinary question that contains "ignore" and "previous instructions"; neither de
 Apache License 2.0 (`LICENSE`), including the Picket rule base. Contributions are accepted under the
 DCO: sign off your commits with `git commit -s`.
 
-Get an Intent key at [ai-cordon.com](https://ai-cordon.com).
+Get an Intent key at [inola.ai](https://inola.ai). AI Cordon is now Inola: Intent runs on the Inola API
+(`api.inola.ai`), and the package name stays `aicordon`.

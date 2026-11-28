@@ -67,8 +67,10 @@ def login(argv: list[str]) -> int:
     path = cred.save_key(key)
     print(f"  saved {cred.mask(key)} to {path}" + ("" if a.no_verify else " (verified)"))
     import os
-    if os.environ.get(cred.ENV_VAR, "").strip():
-        print(f"  note: {cred.ENV_VAR} is set and takes precedence over the saved key", file=sys.stderr)
+    for var in (cred.ENV_VAR, cred.LEGACY_ENV_VAR):
+        if os.environ.get(var, "").strip():
+            print(f"  note: {var} is set and takes precedence over the saved key", file=sys.stderr)
+            break
     return EXIT_OK
 
 

@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "aicordon"
-version = "1.4.0"
+version = "1.4.1"
 description = "Prompt-injection detectors for untrusted text: Picket, a fast local rule, and Intent, the accurate AI Cordon detector over an API"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -29,7 +29,7 @@ classifiers = [
 dependencies = []
 
 [project.urls]
-Homepage = "https://ai-cordon.com"
+Homepage = "https://inola.ai"
 Source = "https://github.com/AICordon/aicordon"
 
 [project.scripts]

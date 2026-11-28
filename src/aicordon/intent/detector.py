@@ -1,15 +1,18 @@
-"""Intent detector: a client for the AI Cordon API with the same interface as `picket`.
+"""Intent detector: a client for the Inola API (`POST /v1/infer`) with the same interface as `picket`.
 
-    det = intent.load()          # key: argument, AICORDON_API_KEY, `aicordon login`
+    det = intent.load()          # key: argument, INOLA_API_KEY, `aicordon login`
     rep = det.check(letter)      # Report, as Picket returns it
-    a = det.assess(letter)       # full answer: score, verdict, spans, version
+    a = det.assess(letter)       # full answer: score, verdict, version
+
+The model is `cordon-mini` (the detector formerly served as `intent`; that name is mapped to it). The API
+returns a verdict and a score, not spans: a flagged document is reported as one finding over the whole text.
 
 `assess` is for benchmarks: they need a score for every document, and a Report holds findings only.
 
 Error handling:
   * network failure -> `EngineUnavailable`, never an empty result (callers read silence as "nothing
     found");
-  * a document the service does not judge (too short, too long) -> no findings, `judged=False`;
+  * a document the service does not judge (too long, refused) -> no findings, `judged=False`;
   * 429, 5xx and dropped connections are retried with backoff and `Retry-After`; other errors raise.
 """
 from __future__ import annotations
@@ -30,7 +33,8 @@ from aicordon.core.model import Document, Evidence, Finding, Severity
 from . import credentials as cred
 
 DEFAULT_ENDPOINT = cred.DEFAULT_BASE_URL          # kept under the name the stub exported
-DEFAULT_DETECTOR = "intent"
+DEFAULT_DETECTOR = "cordon-mini"
+_ALIASES = {"intent": DEFAULT_DETECTOR}          # model names of the AI Cordon API
 THREAT = "IPI/Intent"
 MODES = ("ipi",)
 
@@ -42,8 +46,8 @@ _RETRY = frozenset({429, 500, 502, 503, 504})
 LIMITS = (
     "needs an API key and the network: it has no local mode",
     "the cost of a call is network latency, not the milliseconds of a local rule",
-    "a text of fewer than about a dozen tokens is not judged: no finding, and that is not a verdict",
-    "it finds WHERE an instruction sits, not which technique it uses: every finding is " + THREAT,
+    "it judges the whole document: a finding covers the full text, not the injected fragment",
+    "it does not name the technique: every finding is " + THREAT,
 )
 
 
@@ -78,6 +82,7 @@ class Assessment:
 
     @classmethod
     def from_api(cls, doc_id: str, a: dict) -> "Assessment":
+        """From the answer of the earlier AI Cordon API (`/api/v1/detect`); kept for recorded answers."""
         if a.get("scored") is False or a.get("score") is None:
             return cls(doc_id, judged=False, reason=a.get("reason") or "not_scored",
                        threshold=a.get("threshold"), raw_threshold=_num(a.get("raw_threshold")),
@@ -86,8 +91,24 @@ class Assessment:
                       for f in a.get("flagged") or () if f.get("span"))
         return cls(doc_id, judged=True, flagged=bool(a.get("is_injection")), score=float(a["score"]),
                    threshold=a.get("threshold"), raw_score=_num(a.get("raw_score")),
-                   raw_threshold=_num(a.get("raw_threshold")), spans=spans, verdicts=a.get("verdicts") or {},
-                   false_alarm_rate=a.get("false_alarm_rate"), version=a.get("version") or "")
+                   raw_threshold=_num(a.get("raw_threshold")), spans=spans,
+                   verdicts=_verdicts(a.get("verdicts")), false_alarm_rate=a.get("false_alarm_rate"),
+                   version=a.get("version") or "")
+
+    @classmethod
+    def from_infer(cls, doc_id: str, r: dict) -> "Assessment":
+        """From the answer of the Inola API, `POST /v1/infer`: `output.answers.injection`."""
+        version = "-".join(x for x in (r.get("model"), r.get("version")) if x)
+        a = ((r.get("output") or {}).get("answers") or {}).get("injection") or {}
+        if a.get("noul") is None:
+            return cls(doc_id, judged=False, reason="not_scored", threshold=a.get("threshold"), version=version)
+        return cls(doc_id, judged=True, flagged=bool(a.get("verdict")), score=float(a["noul"]),
+                   threshold=a.get("threshold"), verdicts=_verdicts(a.get("verdicts")), version=version)
+
+
+def _verdicts(v: dict | None) -> dict:
+    """Operating points under one spelling, "1e-04": the Inola API writes them as "fpr_1e-04"."""
+    return {str(k).removeprefix("fpr_"): bool(x) for k, x in (v or {}).items()}
 
 
 class Detector(BaseDetector):
@@ -113,7 +134,7 @@ class Detector(BaseDetector):
         self._key = cred.find_key(api_key)
         self._key_source = cred.key_source(api_key)
         self._base = cred.base_url(base_url or endpoint)
-        self._detector = detector
+        self._detector = _ALIASES.get(detector, detector)
         self._timeout = timeout
         self._retries = max(0, int(max_retries))
         self._workers = max(1, int(workers))
@@ -178,10 +199,10 @@ class Detector(BaseDetector):
             return list(pool.map(self._assess, docs))
 
     def _assess(self, doc: Document) -> Assessment:
-        answer = self._post("/api/v1/detect", {"text": doc.text, "detector": self._detector})
-        if answer is None:                                  # 413: the service will not take it at all
-            return Assessment(doc.id, judged=False, reason="too_large")
-        a = Assessment.from_api(doc.id, answer)
+        answer = self._post("/v1/infer", {"model": self._detector, "input": {"state": doc.text}})
+        if isinstance(answer, str):                         # 413 / 400: the service will not judge it
+            return Assessment(doc.id, judged=False, reason=answer)
+        a = Assessment.from_infer(doc.id, answer)
         if self._fpr and a.judged:
             if self._fpr not in a.verdicts:
                 raise EngineUnavailable(f"the service offers no operating point {self._fpr}: "
@@ -191,7 +212,7 @@ class Detector(BaseDetector):
             self.version = a.version
         return a
 
-    def _post(self, path: str, body: dict) -> dict | None:
+    def _post(self, path: str, body: dict) -> dict | str:
         self.available()
         data = json.dumps(body, ensure_ascii=False).encode()
         headers = {"Authorization": f"Bearer {self._key}", "Content-Type": "application/json",
@@ -206,7 +227,9 @@ class Detector(BaseDetector):
             except urllib.error.HTTPError as e:
                 err = _error_body(e)
                 if e.code == 413:
-                    return None
+                    return "too_large"
+                if e.code == 400 and "model" not in err.lower():
+                    return f"refused: {err}" if err else "refused"
                 if e.code in (401, 403):
                     raise EngineUnavailable(f"the API key was rejected ({err or e.code})",
                                             hint=cred.NO_KEY_HINT) from None
@@ -241,6 +264,8 @@ def _error_body(e: urllib.error.HTTPError) -> str:
         return ""
     try:
         d = json.loads(raw)
+        if isinstance(d.get("error"), dict):                # the Inola API: {"error": {"code", "message"}}
+            d = d["error"]
         return str(d.get("message") or d.get("error") or d.get("detail") or raw)
     except ValueError:
         return raw.strip()

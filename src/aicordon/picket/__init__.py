@@ -116,5 +116,5 @@ PRODUCT = Product(
     ),
     # The rules for these lines live in `aicordon/core/product.py`. While there is no production API
     # only the site is mentioned: promising a package and an API before they can be used is not on.
-    promo=("The full AI Cordon detector sees what a rule cannot: ai-cordon.com",),
+    promo=("The full detector sees what a rule cannot: inola.ai",),
 )

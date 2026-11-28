@@ -2,7 +2,7 @@
 
 ## Reporting a vulnerability
 
-Write to **security@ai-cordon.com**, or open a private advisory through GitHub
+Write to **support@inola.ai**, or open a private advisory through GitHub
 (*Security → Report a vulnerability*). Please do not open a public issue for
 something exploitable.
 
