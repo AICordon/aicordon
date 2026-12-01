@@ -1,0 +1,62 @@
+# OpenSSF Security Insights, https://security-insights.openssf.org
+# Self-reported by the maintainers. Review and bump the dates when anything below changes.
+header:
+  schema-version: 2.2.0
+  last-updated: '2026-12-02'
+  last-reviewed: '2026-12-02'
+  url: https://raw.githubusercontent.com/AICordon/aicordon/main/security-insights.yml
+
+project:
+  name: AI Cordon
+  homepage: https://inola.ai
+  administrators:
+    - name: Mihail Gribov
+      affiliation: Inola
+      social: https://github.com/mihail-gribov
+      primary: true
+  repositories:
+    - name: aicordon
+      url: https://github.com/AICordon/aicordon
+      comment: |
+        The aicordon Python distribution: the Picket local detector and the client of the hosted detector.
+    - name: ipi-eval
+      url: https://github.com/AICordon/ipi-eval
+      comment: |
+        Public benchmark harnesses and results of the hosted detector.
+  vulnerability-reporting:
+    reports-accepted: true
+    bug-bounty-available: false
+    contact:
+      name: Inola support
+      email: support@inola.ai
+      primary: true
+    policy: https://github.com/AICordon/aicordon/blob/main/SECURITY.md
+
+repository:
+  url: https://github.com/AICordon/aicordon
+  status: active
+  accepts-change-request: true
+  accepts-automated-change-request: false
+  core-team:
+    - name: Mihail Gribov
+      affiliation: Inola
+      social: https://github.com/mihail-gribov
+      primary: true
+  documentation:
+    security-policy: https://github.com/AICordon/aicordon/blob/main/SECURITY.md
+  license:
+    url: https://github.com/AICordon/aicordon/blob/main/LICENSE
+    expression: Apache-2.0
+  release:
+    automated-pipeline: false
+    changelog: https://github.com/AICordon/aicordon/blob/main/CHANGELOG.md
+    distribution-points:
+      - uri: pkg:pypi/aicordon
+        comment: PyPI package
+      - uri: https://github.com/AICordon/aicordon/releases
+        comment: GitHub releases
+  security:
+    assessments:
+      self:
+        comment: |
+          No security self-assessment has been completed yet.
