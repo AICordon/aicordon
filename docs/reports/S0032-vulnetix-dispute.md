@@ -79,7 +79,7 @@ byte-identical in 1.4.0 and 1.4.1):
 |---|---|---|
 | 2.10.0 | `api-obfuscation` ×2: `cli/umbrella.py:229` (`getattr` dispatch), `picket/rule/norm.py:51` (`__import__("re")`) | no findings |
 | 3.2.0, `threat-*` rules | `threat-process-download-exec`, `threat-filesystem-destruction` (`picket/rule/ent.py:126-127`, self-test command lines); `threat-runtime-obfuscation-unicode` (`picket/rule/l2.py:320`, self-test homoglyph text); risk score 9.4 "high_risk" | no findings |
-| 3.2.0, `capability-*` rules | network-lolbas (`ent.py`), network-download, network-outbound, filesystem-read, filesystem-delete, process-spawn | network-download, network-outbound, filesystem-read, filesystem-delete, process-spawn — explained below; with these five excluded: no findings, risk score 0.0 "no_risks_detected" |
+| 3.2.0, `capability-*` rules | network-lolbas (`ent.py`), network-download, network-outbound, filesystem-read, filesystem-delete, process-spawn | network-download, network-outbound, filesystem-read, filesystem-delete, process-spawn — explained below; guarddog's own risk score is 0.0 "no_risks_detected" even with them; with the five excluded, no findings |
 
 The five capability findings that remain describe what the code legitimately does. These are the
 reasons on our release gate's exclusion list, word for word:
