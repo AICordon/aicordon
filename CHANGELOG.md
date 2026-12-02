@@ -1,5 +1,34 @@
 # Changelog
 
+## 1.4.2 — unreleased
+
+No behaviour change: same base `engine_v3_20260817_b3`, same rules, same verdicts, scores and spans in both modes
+(checked on 852 texts against 1.4.1). This release changes how the package stores its detection data, because
+automatic package scanners took that data for malware: 1.4.0 was reported as malicious (Vulnetix
+GCVE-110-PYPI-2026-020869), a false positive on the detector's own patterns.
+
+### Picket
+
+- The shipped base is `engine_v3_20260817_b3.acb`, format 2: flat integer arrays for the automaton and JSON for the
+  rules, read with `struct`, `array` and `json`. Format 1 (`.bin`, a `marshal` dump) is gone and no longer read.
+  Load time is unchanged (about 30 ms in a fresh process on the measuring machine, the same as format 1); the file
+  is 297 KB instead of 386 KB. The layout is documented in `aicordon.picket.rule.compiled`.
+- The entity recognisers (addresses, links, accounts, paths, key shapes, shell constructions such as `curl … | sh`)
+  moved from regex literals in `ent.py` to the data file `picket/data/entities.json`, with the same patterns in the
+  same order. The file is checked against a digest at import; a missing or altered file stops the import with the
+  reason instead of running with fewer recognisers.
+- No dynamic `__import__`; test strings with lookalike letters are written as escapes.
+
+### Shell
+
+- `aicordon login` / `logout` dispatch explicitly instead of through `getattr`.
+- The self-test runs its pipe test as two processes instead of through a shell; the same 133 checks pass.
+
+### Release
+
+- `scripts/release-scan.sh` runs guarddog over the built sdist and wheel and fails the release on any finding that
+  is not on its documented exclusion list; `RELEASE.md` describes the procedure.
+
 ## 1.4.1 — 2026-11-28
 
 ### Intent

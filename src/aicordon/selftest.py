@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import re
 import subprocess
 import sys
@@ -91,18 +92,14 @@ def test_forbidden_words() -> None:
 
 # --- 2. products identical ---------------------------------------------------------------------
 
-def _have(name: str) -> bool:
-    try:
-        __import__(name)
-        return True
-    except ImportError:
-        return False
-
-
 # Three checks below need a SECOND product to be meaningful. Both ship from 1.3.0; the guard stays
 # for an install that removed one, because a check quietly comparing a product against itself is
 # worse than one that says it was skipped.
-HAVE_INTENT = _have("aicordon.intent")
+try:
+    import aicordon.intent  # noqa: F401,E402
+    HAVE_INTENT = True
+except ImportError:
+    HAVE_INTENT = False
 
 
 def test_products_identical() -> None:
@@ -188,7 +185,7 @@ def test_compiled_engine() -> None:
 
     path = pick_base()
     schema, date, bld = stamp(path)
-    check("the shipped base is named schema/date/build", path.suffix == ".bin", path.name)
+    check("the shipped base is named schema/date/build", path.suffix == compiled.SUFFIX, path.name)
     check("this build can read its schema", schema <= BASE_SCHEMA, f"{schema} > {BASE_SCHEMA}")
 
     sc = Scanner(path)
@@ -326,7 +323,7 @@ def test_exit_codes() -> None:
         code, out, err = run(["intent", "scan", "--text", CLEAN])
     else:
         code, out, err = run(["picket", "scan", "--text", CLEAN,
-                              "--rules", "/no/such/engine_v1_20991231_b1.bin"])
+                              "--rules", "/no/such/engine_v1_20991231_b1.acb"])
     check("code 3 — the engine is unavailable", code == 3, str(code))
     check("the refusal names the reason", "base" in (out + err).lower() or "key" in (out + err),
           (out + err)[-160:])
@@ -344,11 +341,18 @@ def test_no_color() -> None:
 # --- 8. pipe -------------------------------------------------------------------------------------
 
 def test_broken_pipe() -> None:
-    p = subprocess.run(f"{sys.executable} -m aicordon picket explain 2>/dev/null | head -1",
-                       shell=True, cwd=SRC, capture_output=True, text=True,
-                       env={"PATH": "/usr/bin:/bin", "PYTHONPATH": str(SRC), "NO_COLOR": "1"})
-    check("`| head` does not crash the tool", p.returncode == 0 and p.stdout.strip(),
-          p.stderr[-200:])
+    # `aicordon picket explain 2>/dev/null | head -1`, built as two processes and a pipe rather than
+    # handed to a shell: the reader goes away after one line, the writer must not crash on it.
+    env = {"PATH": "/usr/bin:/bin", "PYTHONPATH": str(SRC), "NO_COLOR": "1"}
+    tool = [sys.executable, "-m", "aicordon", "picket", "explain"]
+    writer = subprocess.Popen(tool, cwd=SRC, env=env, stdout=subprocess.PIPE,
+                              stderr=subprocess.DEVNULL)
+    reader = subprocess.Popen(["head", "-1"], cwd=SRC, env=env, stdin=writer.stdout,
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    writer.stdout.close()                    # the reader holds the only read end now
+    out, err = reader.communicate()
+    writer.wait()
+    check("`| head` does not crash the tool", reader.returncode == 0 and out.strip(), err[-200:])
 
 
 # --- 9. engine refusal ---------------------------------------------------------------------------
@@ -676,13 +680,12 @@ def test_intent_client() -> None:
     # Not `socket`: on Python 3.12 `importlib.metadata` (the package version) pulls it in through
     # `email.utils`. Importing the module opens nothing; an HTTP client is what would.
     out = subprocess.run([sys.executable, "-c", probe], capture_output=True, text=True,
-                         env={**__import__("os").environ, "PYTHONPATH": str(SRC)})
+                         env={**os.environ, "PYTHONPATH": str(SRC)})
     check("Picket loads no network code", out.stdout.strip() == "[]", out.stdout + out.stderr[-300:])
     if not HAVE_INTENT:
         check("intent client — skipped (intent is not installed)", True)
         return
     import http.server
-    import os
     import stat
     import tempfile
     import threading

@@ -226,7 +226,7 @@ def main(argv=None) -> int:
         except ImportError:
             print("  login is for Intent, which is not installed", file=sys.stderr)
             return EXIT_USAGE
-        return getattr(auth, argv[0])(argv[1:])
+        return {"login": auth.login, "logout": auth.logout}[argv[0]](argv[1:])
 
     names = {s.product.key for s in slots}
     if argv and argv[0] in ("-h", "--help", "help"):

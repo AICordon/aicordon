@@ -354,7 +354,7 @@ The detection base ships as one file under `src/aicordon/picket/data/`, and its 
 everything a report needs to quote it by:
 
 ```
-engine_v3_20260817_b3
+engine_v3_20260817_b3.acb
         │  │        └── which build of that day
         │  └── the day it was formed
         └── the layout it is written to
@@ -363,6 +363,11 @@ engine_v3_20260817_b3
 The date is the version: it sorts chronologically and answers "how old is this" without a changelog.
 The layout number is a compatibility check the tool makes itself — a base written to a layout this
 build does not know is refused with exit code 3, never read as best it can.
+
+The file is data only: flat integer arrays for the automaton and JSON for the rules, read with the
+standard library (`struct`, `array`, `json`). Next to it, `entities.json` holds the patterns of the
+entity layer — what an address, a link, a path, a key or a shell command looks like. Both are
+detection data; nothing in them is executed.
 
 One file serves both modes, so there is one artifact to pin, one digest to quote and one thing to
 upgrade.
