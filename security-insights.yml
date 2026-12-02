@@ -31,6 +31,9 @@ project:
       email: support@inola.ai
       primary: true
     policy: https://github.com/AICordon/aicordon/blob/main/SECURITY.md
+    comment: |
+      Private reports are also accepted through GitHub private vulnerability reporting:
+      https://github.com/AICordon/aicordon/security/advisories/new
 
 repository:
   url: https://github.com/AICordon/aicordon
