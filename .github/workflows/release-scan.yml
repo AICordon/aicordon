@@ -1,0 +1,49 @@
+# Release gate: build the distribution and scan it with guarddog (scripts/release-scan.sh).
+# Runs on every pull request and on every tag; a tag's scanned artifacts are kept so the release
+# can upload exactly the files that passed.
+name: release-scan
+
+on:
+  pull_request:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  scan:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install the pinned scanners
+        # Two separate environments: guarddog 3 (the gate) and guarddog 2 (the older rule set, the one
+        # that reported 1.4.0). The versions must match the pins in scripts/release-scan.sh.
+        run: |
+          python -m venv "$RUNNER_TEMP/gd3"
+          "$RUNNER_TEMP/gd3/bin/pip" install --quiet "guarddog==3.2.0" build
+          python -m venv "$RUNNER_TEMP/gd2"
+          "$RUNNER_TEMP/gd2/bin/pip" install --quiet "guarddog==2.10.0"
+
+      - name: Self-test
+        run: PYTHONPATH=src python -m aicordon.selftest
+
+      - name: Build and scan
+        run: |
+          PATH="$RUNNER_TEMP/gd3/bin:$PATH" \
+          GUARDDOG_LEGACY="$RUNNER_TEMP/gd2/bin/guarddog" \
+          scripts/release-scan.sh "$RUNNER_TEMP/dist"
+
+      - name: Keep the scanned artifacts of a tag
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist-${{ github.ref_name }}
+          path: ${{ runner.temp }}/dist/*
+          if-no-files-found: error
