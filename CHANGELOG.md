@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.4.2 — unreleased
+## 1.4.2 — 2026-12-03
 
 No behaviour change: same base `engine_v3_20260817_b3`, same rules, same verdicts, scores and spans in both modes
 (checked on 852 texts against 1.4.1). This release changes how the package stores its detection data, because
