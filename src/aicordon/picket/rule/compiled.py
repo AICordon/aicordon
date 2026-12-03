@@ -3,16 +3,46 @@
 Why it exists. For a CLI called on one file, load time IS the run time: parsing a document costs
 ~1.9 ms while assembling the engine from the 16 dictionaries costs ~82 ms, and 45 of those are
 spent rebuilding a trie that comes out identical every time. Shipping the built trie removes that
-work: 12 ms instead of 82, with verdicts identical to the byte on the measurement set
-(six storage formats were compared by load time, size AND verdict equality before this one was
-chosen).
+work, with verdicts identical to the byte on the measurement set.
 
 What is stored: `goto`/`fail`/`out` of the Aho-Corasick automaton, the names of the 136 slots, the
 whole rule spec (rules, threat names, measured numbers, caveats), and a stamp of what it was built
-from. `marshal` holds only lists, dicts, tuples, strings, ints and bools, and the dump was loaded
-on 3.10, 3.11, 3.12 and 3.14 with identical results — the portability its documentation does not
-promise was measured rather than assumed. Gzip is a deliberate trade: 365 KB instead of 1.7 MB on
-disk for 2.3 ms of decompression.
+from. All of it is DATA — numbers, strings and flags. The file is read with `struct`, `array` and
+`json` from the standard library; nothing in it is ever executed or deserialised as objects.
+
+The layout (format 2, `.acb`). The whole file is gzip; inside, all integers are little-endian:
+
+    magic      8 bytes   b"PICKETAC"
+    format     uint32    FORMAT
+    sections   uint32    N (= len(SECTIONS))
+    lengths    uint32*N  byte length of each section, in the order below
+    meta       JSON      format, rule_version, spec, dictionaries, engine, fingerprint, phrases,
+                         nodes, slots, and `payloads` — the table the output entries point into
+    children   uint32[nodes]    number of goto edges leaving each node
+    labels     UTF-8 text       one character per edge, edges grouped by node in node order
+    targets    uint32[edges]    the node each edge leads to
+    fail       uint32[nodes]    the failure link of each node
+    out_of     uint32[nodes]    which distinct output list each node has
+    out_len    uint32[lists]    number of entries in each distinct output list
+    e_len      uint32[entries]  phrase length of each entry
+    e_pay      uint32[entries]  index of the entry's payload (slot name or `LIT:` literal) in meta
+    e_bnd      uint8[entries]   1 when the phrase needs word boundaries
+
+Output lists are stored once per distinct content (6 568 distinct lists for 64 988 nodes): the
+inheritance along failure links makes most of them copies, and the automaton only reads them.
+
+Why this and not JSON. Format 1 (up to 1.4.1) was a dump in the interpreter's own serialisation
+format, the one that also carries code objects: fast, but a package that deserialises an opaque
+blob at import is the kind of thing malware scanners flag, and 1.4.0 was reported as malicious (a
+false positive on the detector's own patterns). The base is now plain data in a documented layout.
+JSON was measured first and loses on the hot path. Measured on one machine (2026-12, Python 3.13),
+best of 25 in-process: format 1 20.5 ms, this layout 23 ms, plain JSON+gzip 53 ms (82 ms with the
+output entries turned back into tuples), against 93 ms for rebuilding the trie alone from its own
+14 550 literals. The first load in a fresh process, best of 15, is 30 ms for both formats. JSON
+would have cut the margin over a rebuild in half; this layout keeps format 1's speed, and it is
+297 KB on disk against 386 KB. (The ~82 ms above for the full assembly from the dictionaries is the
+original figure from another machine; the dictionaries are not in the repository, so only its trie
+part could be re-measured, and that machine was about twice as fast on it.)
 
 The dictionaries and the rule file are BUILD INPUTS: they live where the base is built and are not
 part of a release. This module is therefore two things at once — the loader every run goes through,
@@ -27,8 +57,10 @@ import argparse
 import gzip
 import hashlib
 import json
-import marshal
+import struct
 import sys
+from array import array
+from itertools import islice
 from pathlib import Path
 
 from .ac import Automaton
@@ -42,11 +74,11 @@ SLOTS = DATA / "slots"
 def artifact_for(rule_path: Path) -> Path:
     """The prebuilt automaton belonging to a base — derived from its name, never searched for.
 
-    `rule_v1_20260731_b1.json` -> `engine_v1_20260731_b1.bin`. Deriving instead of globbing is what
+    `rule_v1_20260731_b1.json` -> `engine_v1_20260731_b1.acb`. Deriving instead of globbing is what
     keeps a dump from a different freeze out of a run: there is exactly one name it can have, and
     if that file is missing the loader falls back to the dictionaries.
     """
-    return rule_path.with_name(rule_path.name.replace("rule_", "engine_", 1)).with_suffix(".bin")
+    return rule_path.with_name(rule_path.name.replace("rule_", "engine_", 1)).with_suffix(SUFFIX)
 
 
 def find_artifact(rule_path: Path) -> Path:
@@ -61,9 +93,17 @@ def find_artifact(rule_path: Path) -> Path:
     return beside if beside.is_file() else DATA / name
 
 # Bumped when the layout of the dump changes. An older tool must refuse a newer dump rather than
-# read it wrongly, so the check is equality, not "at least".
-FORMAT = 1
-MARSHAL_VERSION = 4
+# read it wrongly, so the check is equality, not "at least". Format 1 lived in `.bin` files and is
+# no longer read. A new format gets a new suffix too, so a tool never even picks up a file it
+# cannot read.
+FORMAT = 2
+SUFFIX = ".acb"
+MAGIC = b"PICKETAC"
+SECTIONS = ("meta", "children", "labels", "targets", "fail",
+            "out_of", "out_len", "e_len", "e_pay", "e_bnd")
+_HEAD = struct.Struct("<8sII")
+# `array` has no fixed-width type codes: pick the one that is 4 bytes on this platform.
+_U32 = next(t for t in "IL" if array(t).itemsize == 4)
 
 
 def source_files(directory: Path | None = None) -> list[Path]:
@@ -166,7 +206,7 @@ def shipped_spec(spec: dict) -> dict:
     return {k: v for k, v in spec.items() if k != "provenance"}
 
 
-def dumps(eng: Engine, files: list[Path], spec: dict, fp: str) -> bytes:
+def payload(eng: Engine, files: list[Path], spec: dict, fp: str) -> dict:
     """The artifact carries the WHOLE base: the automaton and the rules that run on it.
 
     It used to carry only the trie, with the rules read from a JSON file beside it. That split does
@@ -174,7 +214,7 @@ def dumps(eng: Engine, files: list[Path], spec: dict, fp: str) -> bytes:
     a release, and `explain`/`coverage` would then have no threat names and no measured numbers to
     print. One file, one base, one thing to name in a report.
     """
-    return marshal.dumps({
+    return {
         "format": FORMAT,
         "rule_version": spec["version"],
         "spec": shipped_spec(spec),
@@ -188,7 +228,134 @@ def dumps(eng: Engine, files: list[Path], spec: dict, fp: str) -> bytes:
         "goto": eng.ac.goto,
         "fail": eng.ac.fail,
         "out": eng.ac.out,
-    }, MARSHAL_VERSION)
+    }
+
+
+def _u32(values) -> bytes:
+    a = array(_U32, values)
+    if sys.byteorder == "big":
+        a.byteswap()
+    return a.tobytes()
+
+
+def _from_u32(raw: bytes) -> array:
+    if len(raw) % 4:
+        raise ValueError("a uint32 section of odd length")
+    a = array(_U32)
+    a.frombytes(raw)
+    if sys.byteorder == "big":
+        a.byteswap()
+    return a
+
+
+def encode(d: dict) -> bytes:
+    """The payload dict -> the uncompressed file body (see the module docstring for the layout)."""
+    goto, fail, out = d["goto"], d["fail"], d["out"]
+    payloads = sorted({e[1] for o in out for e in o})
+    where = {p: i for i, p in enumerate(payloads)}
+    distinct: dict[tuple, int] = {}
+    out_of = []
+    for o in out:
+        key = tuple((int(n), p, bool(b)) for n, p, b in o)
+        out_of.append(distinct.setdefault(key, len(distinct)))
+    lists = list(distinct)
+    meta = {k: v for k, v in d.items() if k not in ("goto", "fail", "out")}
+    meta["format"] = FORMAT
+    meta["payloads"] = payloads
+    sections = [
+        json.dumps(meta, ensure_ascii=False, separators=(",", ":"), sort_keys=True).encode("utf-8"),
+        _u32(len(g) for g in goto),
+        "".join(ch for g in goto for ch in g).encode("utf-8"),
+        _u32(t for g in goto for t in g.values()),
+        _u32(fail),
+        _u32(out_of),
+        _u32(len(lst) for lst in lists),
+        _u32(e[0] for lst in lists for e in lst),
+        _u32(where[e[1]] for lst in lists for e in lst),
+        bytes(1 if e[2] else 0 for lst in lists for e in lst),
+    ]
+    head = _HEAD.pack(MAGIC, FORMAT, len(sections)) + struct.pack(f"<{len(sections)}I",
+                                                                  *map(len, sections))
+    return head + b"".join(sections)
+
+
+def decode(raw: bytes) -> dict:
+    """The uncompressed file body -> the payload dict, checked for consistency. Raises ValueError.
+
+    The checks are the cheap structural ones — sizes agree with each other and every index points
+    inside its table — so a truncated or damaged file is refused here instead of surfacing later as
+    an IndexError in the middle of a scan.
+    """
+    if len(raw) < _HEAD.size:
+        raise ValueError("too short to be a base")
+    magic, fmt, n = _HEAD.unpack_from(raw, 0)
+    if magic != MAGIC:
+        raise ValueError("not a Picket base")
+    if fmt != FORMAT:
+        raise ValueError(f"format {fmt}, this build reads {FORMAT}")
+    if n != len(SECTIONS):
+        raise ValueError(f"{n} sections, expected {len(SECTIONS)}")
+    lens = struct.unpack_from(f"<{n}I", raw, _HEAD.size)
+    pos = _HEAD.size + 4 * n
+    if pos + sum(lens) != len(raw):
+        raise ValueError("section sizes do not add up to the file size")
+    sec = {}
+    for name, size in zip(SECTIONS, lens):
+        sec[name] = raw[pos:pos + size]
+        pos += size
+
+    meta = json.loads(sec["meta"].decode("utf-8"))
+    children = _from_u32(sec["children"])
+    labels = sec["labels"].decode("utf-8")
+    targets = _from_u32(sec["targets"]).tolist()
+    fail = _from_u32(sec["fail"]).tolist()
+    out_of = _from_u32(sec["out_of"])
+    out_len = _from_u32(sec["out_len"])
+    e_len = _from_u32(sec["e_len"]).tolist()
+    e_pay = _from_u32(sec["e_pay"])
+    e_bnd = sec["e_bnd"]
+    payloads = meta.pop("payloads")
+    nodes, edges, entries = len(children), len(targets), len(e_len)
+    if not (nodes == meta.get("nodes") == len(fail) == len(out_of)):
+        raise ValueError("node tables disagree in size")
+    if not (sum(children) == edges == len(labels)):
+        raise ValueError("edge tables disagree in size")
+    if not (sum(out_len) == entries == len(e_pay) == len(e_bnd)):
+        raise ValueError("output tables disagree in size")
+    if (edges and max(targets) >= nodes) or (nodes and max(fail) >= nodes) \
+            or (nodes and max(out_of) >= len(out_len)) or (entries and max(e_pay) >= len(payloads)):
+        raise ValueError("an index points outside its table")
+
+    entry = list(zip(e_len, [payloads[i] for i in e_pay], [b == 1 for b in e_bnd]))
+    lists, at = [], 0
+    for size in out_len:
+        lists.append(entry[at:at + size])
+        at += size
+    # Most nodes of a trie have exactly one child: building those dicts as literals instead of
+    # through `dict(zip(...))` is what keeps this step at a few milliseconds.
+    goto: list[dict[str, int]] = []
+    add = goto.append
+    edge = zip(labels, targets)
+    step = edge.__next__
+    for c in children:
+        if c == 1:
+            ch, t = step()
+            add({ch: t})
+        elif c == 0:
+            add({})
+        else:
+            add(dict(islice(edge, c)))
+    meta["goto"], meta["fail"], meta["out"] = goto, fail, [lists[i] for i in out_of]
+    return meta
+
+
+def read(path: Path) -> dict:
+    """The decoded artifact at `path`. Raises OSError / ValueError on a file that is not one."""
+    try:
+        raw = gzip.decompress(path.read_bytes())
+    except (EOFError, gzip.BadGzipFile) as e:
+        raise ValueError(f"not gzip: {e}") from e
+    return decode(raw)
 
 
 def restore(d: dict) -> Engine:
@@ -215,7 +382,7 @@ def load(path: Path, spec: dict | None = None) -> tuple[Engine, dict] | None:
     check is what `--verify` is for, and it needs the sources.
     """
     try:
-        d = marshal.loads(gzip.decompress(path.read_bytes()))
+        d = read(path)
         if d.get("format") != FORMAT:
             return None
         inside = d.get("spec")
@@ -249,8 +416,8 @@ def write(path: Path | None = None, spec_path: Path | None = None,
         raise SystemExit(f"the dictionaries no longer match the frozen rule: "
                          f"{len(files)} dictionaries / {len(eng.slots)} slots against "
                          f"{spec['engine']['dictionaries']} / {spec['engine']['slots']}")
-    blob = dumps(eng, files, spec, fingerprint(forms, lits))
-    path.write_bytes(gzip.compress(blob, 9))
+    blob = encode(payload(eng, files, spec, fingerprint(forms, lits)))
+    path.write_bytes(gzip.compress(blob, 9, mtime=0))
     return {"path": str(path), "raw": len(blob), "gz": path.stat().st_size,
             "phrases": eng.ac.n_phrases, "nodes": len(eng.ac.goto), "slots": len(eng.slots)}
 
@@ -268,7 +435,7 @@ def verify(path: Path | None = None, spec_path: Path | None = None,
     spec = json.loads(spec_path.read_text(encoding="utf-8"))
     problems: list[str] = []
     try:
-        d = marshal.loads(gzip.decompress(path.read_bytes()))
+        d = read(path)
     except Exception as e:
         return [f"the artifact is unreadable: {e}"]
     if d.get("format") != FORMAT:

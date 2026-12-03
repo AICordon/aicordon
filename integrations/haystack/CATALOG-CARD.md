@@ -82,7 +82,7 @@ ones are kept is the false-alarm rate: the whole set has to stay under about 0.1
 alarm per thousand documents. A rule that pushes it over is dropped, whatever it catches.
 
 The base ships inside the package as one binary file of a few hundred kilobytes
-(`aicordon/picket/data/*.bin`). There is no rule server and nothing to download. A newer base comes
+(`aicordon/picket/data/*.acb`). There is no rule server and nothing to download. A newer base comes
 with a new release, and `aicordon picket version` prints the one you have.
 
 ## Installation

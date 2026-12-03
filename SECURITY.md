@@ -53,5 +53,6 @@ the subject line.
 ## Versions
 
 Fixes land in the next release; there is no long-term branch and no backporting.
+Every release is scanned with guarddog before upload — see [RELEASE.md](RELEASE.md).
 The base carries its own date-based version, so a report can name exactly which
 one it was seen on (`aicordon picket version`).

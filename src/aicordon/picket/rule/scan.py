@@ -76,9 +76,9 @@ BASE_SCHEMA = 3
 # and which freeze of that day it is. All three are in the name so a base can be told apart in a
 # directory listing and in a report; the same three are inside the file and are compared on load.
 #
-#   engine_v1_20260731_b1.bin    what SHIPS: the automaton and the rules in one file
+#   engine_v1_20260731_b1.acb    what SHIPS: the automaton and the rules in one file
 #   rule_v1_20260731_b1.json     the build input, kept where bases are built
-BASE_RE = re.compile(r"^(rule|engine)_v(\d+)_(\d{8})_b(\d+)\.(json|bin)$")
+BASE_RE = re.compile(r"^(rule|engine)_v(\d+)_(\d{8})_b(\d+)\.(json|acb)$")
 
 # Part of the DEFINITION of a span, not a setting: the hull of the fired rules systematically misses
 # a small constant tail of the payload, because the last edge ends slightly before the payload does.
@@ -157,7 +157,7 @@ def bases(directory: Path | None = None, kind: str = "bin") -> list[tuple[int, s
     engine once silently grew to 17 dictionaries — see `compiled.source_files()` for the same
     lesson learned the expensive way.
     """
-    what, ext = ("engine", ".bin") if kind == "bin" else ("rule", ".json")
+    what, ext = ("engine", compiled.SUFFIX) if kind == "bin" else ("rule", ".json")
     out = []
     for p in sorted((directory or DATA).glob(f"{what}_v*{ext}")):
         m = BASE_RE.match(p.name)
@@ -178,7 +178,7 @@ def pick_base(directory: Path | None = None, kind: str = "bin") -> Path:
     usable = [t for t in found if t[0] <= BASE_SCHEMA]
     if usable:
         return usable[-1][3]
-    what = "engine_v<schema>_<YYYYMMDD>_b<build>.bin" if kind == "bin" \
+    what = f"engine_v<schema>_<YYYYMMDD>_b<build>{compiled.SUFFIX}" if kind == "bin" \
         else "rule_v<schema>_<YYYYMMDD>_b<build>.json"
     if found:
         newest = found[-1]
@@ -192,7 +192,7 @@ def stamp(rule_path: Path) -> tuple[int, str, int]:
     m = BASE_RE.match(rule_path.name)
     if not m:
         raise SystemExit(f"{rule_path.name}: not a base file name "
-                         f"(<rule|engine>_v<schema>_<YYYYMMDD>_b<build>.<json|bin>)")
+                         f"(<rule|engine>_v<schema>_<YYYYMMDD>_b<build>.<json|acb>)")
     return int(m.group(2)), m.group(3), int(m.group(4))
 
 
@@ -201,7 +201,7 @@ def build(base_path: Path):
 
     Two forms, and the suffix says which:
 
-    `.bin` is what ships — the automaton and the rules in one file. Nothing else is needed and
+    `.acb` is what ships — the automaton and the rules in one file. Nothing else is needed and
     nothing else is consulted; a file that will not load is the end of the road here, because a
     release install has no sources to fall back to, and a detector that quietly starts on something
     other than its base is worse than one that refuses to start.
@@ -223,7 +223,7 @@ def build(base_path: Path):
         raise SystemExit(f"the base {base_path.name} is written to schema {schema}, this build "
                          f"reads up to {BASE_SCHEMA} — update the tool")
 
-    if base_path.suffix == ".bin":
+    if base_path.suffix == compiled.SUFFIX:
         if not base_path.is_file():
             raise SystemExit(f"no base at {base_path}")
         loaded = compiled.load(base_path)
